@@ -524,7 +524,7 @@ def _build_summary_blocks(rows: list[dict[str, str]]) -> str:
     text = []
     text.append("## 摘要结论")
     text.append("")
-    text.append(f"- 在售样本车型: {count_all}")
+    text.append(f"- 样本车型（含页面列出的历史年款）: {count_all}")
     text.append(f"- 800V及以上平台车型: {with_800v} ({with_800v / count_all * 100:.1f}%)")
     text.append(f"- 平均快充时间(分钟): {sum(avg_fast) / len(avg_fast):.1f}" if avg_fast else "- 平均快充时间(分钟): 未明确显示")
     text.append("")
@@ -592,7 +592,7 @@ def _build_summary_blocks_html(rows: list[dict[str, str]]) -> str:
     blocks: list[str] = []
     blocks.append("<h3>摘要结论</h3>")
     blocks.append("<ul>")
-    blocks.append(f"<li>在售样本车型: {count_all}</li>")
+    blocks.append(f"<li>样本车型（含页面列出的历史年款）: {count_all}</li>")
     blocks.append(f"<li>800V及以上平台车型: {with_800v} ({with_800v / count_all * 100:.1f}%)</li>")
     if avg_fast:
         blocks.append(f"<li>平均快充时间(分钟): {sum(avg_fast) / len(avg_fast):.1f}</li>")
@@ -950,6 +950,8 @@ def run(args: argparse.Namespace) -> int:
         )
 
     diff = _build_diff(final_rows, previous_rows)
+    if not previous_rows and source_file.name.startswith("browser_"):
+        diff = dict.fromkeys(("added_count", "removed_count", "improved_count"), "无可比数据")
 
     filtered_csv = output_dir / "filtered.csv"
     filtered_json = output_dir / "filtered.json"
