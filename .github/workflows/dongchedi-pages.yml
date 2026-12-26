@@ -1,180 +1,63 @@
 name: Dongchedi Pages
-
 on:
   push:
-    branches:
-      - main
-    paths:
-      - scripts/**
-      - reports/**
-      - site/**
+    branches: [main]
+    paths: ['snapshots/*.json']
   schedule:
-    - cron: "0 1 * * *"
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: dongchedi-pages
-  cancel-in-progress: true
+  contents: read
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests python-dotenv
-
-      - name: Set run date
-        run: |
-          echo "RUN_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
-
-      - name: Generate daily report
-        if: github.event_name != 'push'
-        continue-on-error: true
-        run: |
-          if [ -f "reports/dongchedi_daily/$RUN_DATE/filtered.csv" ]; then
-            echo "Existing committed report found for $RUN_DATE; skip refresh-source generation."
-            exit 0
-          fi
-          python scripts/run_dongchedi_daily.py --date "$RUN_DATE" --skip-confluence --no-backfill-missing --refresh-source --refresh-source-timeout 25 --refresh-source-min-successes 0
-
-      - name: Fallback report generation (no refresh)
-        if: github.event_name != 'push'
-        run: |
-          if [ -f "reports/dongchedi_daily/$RUN_DATE/filtered.csv" ]; then
-            echo "Using existing committed report for $RUN_DATE."
-          else
-            echo "Primary run did not produce filtered.csv, running fallback without refresh-source"
-            python scripts/run_dongchedi_daily.py --date "$RUN_DATE" --skip-confluence --no-backfill-missing
-          fi
-
-      - name: Resolve publish date
-        run: |
-          python - <<'PY'
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
-
-          report_root = Path('reports/dongchedi_daily')
-          event_name = os.environ.get('GITHUB_EVENT_NAME', '')
-          publish_date = ''
-
-          if event_name == 'push':
-              before = os.environ.get('GITHUB_EVENT_BEFORE', '')
-              sha = os.environ.get('GITHUB_SHA', '')
-              if before and sha and before != '0000000000000000000000000000000000000000':
-                  proc = subprocess.run(
-                      ['git', 'diff', '--name-only', before, sha],
-                      capture_output=True,
-                      text=True,
-                      check=False,
-                  )
-                  changed_dates = []
-                  for line in proc.stdout.splitlines():
-                      match = re.match(r'reports/dongchedi_daily/(\d{4}-\d{2}-\d{2})/', line.strip())
-                      if match:
-                          candidate = report_root / match.group(1)
-                          if (candidate / 'filtered.csv').exists():
-                              changed_dates.append(match.group(1))
-                  if changed_dates:
-                      publish_date = sorted(set(changed_dates))[-1]
-
-          if not publish_date:
-              candidates = []
-              if report_root.exists():
-                  for path in report_root.iterdir():
-                      if path.is_dir() and re.fullmatch(r'\d{4}-\d{2}-\d{2}', path.name) and (path / 'filtered.csv').exists():
-                          candidates.append(path.name)
-              if not candidates:
-                  raise SystemExit('No publishable report date with filtered.csv found under reports/dongchedi_daily')
-              publish_date = sorted(candidates)[-1]
-
-          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as fh:
-              fh.write(f'PUBLISH_DATE={publish_date}\n')
-          print(f'Using PUBLISH_DATE={publish_date}')
-          PY
-
-      - name: Validate publish dataset
+          python-version: '3.11'
+      - run: python -m pip install requests python-dotenv
+      - name: Check today's local collection
+        run: python scripts/local_snapshot.py check
+      - name: Build and check Pages in an isolated directory
+        if: github.event_name != 'schedule'
         env:
-          MIN_PUBLISH_ROWS: "50"
+          TZ: Asia/Shanghai
         run: |
-          python - <<'PY'
-          import csv
-          import os
-          from pathlib import Path
-
-          publish_date = os.environ["PUBLISH_DATE"]
-          min_rows = int(os.environ.get("MIN_PUBLISH_ROWS", "50"))
-          csv_path = Path("reports") / "dongchedi_daily" / publish_date / "filtered.csv"
-
-          if not csv_path.exists():
-              raise SystemExit(f"Publish dataset missing: {csv_path}")
-
-          with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
-              row_count = sum(1 for _ in csv.DictReader(handle))
-
-          print(f"Publish dataset row_count={row_count}, min_rows={min_rows}, path={csv_path}")
-          if row_count < min_rows:
-              raise SystemExit(
-                  f"Refusing to deploy partial dataset for {publish_date}: "
-                  f"row_count={row_count} < min_rows={min_rows}"
-              )
-          PY
-
-      - name: Build visualization
-        run: |
-          python scripts/build_charging_visualizations.py --date "$PUBLISH_DATE"
-
-      - name: Verify dashboard sync with dataset
-        run: |
-          test -f "reports/dongchedi_daily/$PUBLISH_DATE/filtered.csv"
-          test -f "reports/dongchedi_daily/$PUBLISH_DATE/charging_visualization_dashboard.html"
-          grep -q "${PUBLISH_DATE}" "reports/dongchedi_daily/$PUBLISH_DATE/charging_visualization_dashboard.html"
-
-      - name: Assemble Pages site
-        run: |
-          python scripts/build_dongchedi_pages_site.py --date "$PUBLISH_DATE"
-
-      - name: Commit generated data and site
-        if: github.event_name != 'push'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add reports site
-          if git diff --cached --quiet; then
-            echo "No generated data or site changes to commit."
-          else
-            git commit -m "chore: daily sync dongchedi site for $PUBLISH_DATE"
-            git push origin HEAD:main
-          fi
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+          day=$(date +%F)
+          stage="$RUNNER_TEMP/daily"
+          mkdir -p "$stage/scripts"
+          cp scripts/build_charging_visualizations.py scripts/build_dongchedi_pages_site.py "$stage/scripts/"
+          cp assistant-widget.js "$stage/"
+          python scripts/local_snapshot.py build --output "$stage/reports/dongchedi_daily/$day"
+          python "$stage/scripts/build_charging_visualizations.py" --date "$day"
+          python "$stage/scripts/build_dongchedi_pages_site.py" --date "$day"
+          for page in data dashboard insights; do
+            grep -q "$day" "$stage/site/$page.html"
+          done
+          grep -q "$day" "$stage/site/latest/charging_visualization_dashboard.html"
+          cmp "$stage/site/latest/charging_visualization_dashboard.html" "$stage/site/reports/$day/charging_visualization_dashboard.html"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'schedule'
         with:
-          path: site
+          path: ${{ runner.temp }}/daily/site
+      - name: Report failure
+        if: failure()
+        run: echo "::error title=充电日报未更新::请检查本机登录、采集文件与校验日志。保留上次发布。"
 
   deploy:
-    needs: build
+    if: github.event_name != 'schedule' && github.ref == 'refs/heads/main'
+    needs: validate
     runs-on: ubuntu-latest
+    concurrency: dongchedi-pages
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4
