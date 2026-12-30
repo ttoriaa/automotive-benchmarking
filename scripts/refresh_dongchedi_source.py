@@ -9,6 +9,7 @@ import re
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -170,14 +171,43 @@ def _populate_row_from_car(
     return row
 
 
+def _validate_series(cars: list[dict[str, Any]], sid: str, fields: dict[str, str]) -> None:
+    if not cars:
+        return  # The caller records an empty series as a refresh failure.
+    if any(_clean(car.get("series_id")) != sid for car in cars):
+        raise ValueError("unexpected series ID in parameter table")
+    for car in cars:
+        if not _clean(car.get("car_name")):
+            continue
+        for field in ("充电时间", "快充电量(%)", "高压快充平台", "纯电续航里程(km)CLTC", "纯电续航里程(km)工信部"):
+            if field in fields:
+                value = _value_from_info(car.get("info") or {}, fields[field])
+                if not _is_missing_like(value) and value not in {"-", "--", "—"}:
+                    return
+    raise ValueError("no matching model with live charging or range data")
+
+
+class LoginRequired(RuntimeError):
+    """The site redirected the public request to its login page."""
+
+
 def _fetch_series_payload(session: requests.Session, sid: str, timeout_sec: int, retries: int = 2) -> dict[str, Any]:
     url = f"https://www.dongchedi.com/auto/params-carIds-x-{sid}"
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
             response = session.get(url, timeout=(timeout_sec, timeout_sec))
+            if urlsplit(response.url or "").path.rstrip("/") == "/login-required":
+                raise LoginRequired(f"Series {sid}: login required for parameter page")
             response.raise_for_status()
+            if not response.content.strip():
+                raise ValueError(
+                    f"empty response (HTTP {response.status_code}, "
+                    f"bytes={len(response.content)}, type={response.headers.get('Content-Type', 'unknown')})"
+                )
             return _extract_next_data(response.text)
+        except LoginRequired:
+            raise
         except Exception as exc:
             last_error = exc
             if attempt < retries:
@@ -222,6 +252,7 @@ def refresh_source_csv(
             raw_data = payload.get("props", {}).get("pageProps", {}).get("rawData", {})
             field_map = _field_key_map(raw_data)
             car_info = raw_data.get("car_info") or []
+            _validate_series(car_info, sid, field_map)
             series_rows: list[dict[str, str]] = []
             for car in car_info:
                 model_name = _compose_model_name(car)
@@ -248,6 +279,8 @@ def refresh_source_csv(
                         "error": message,
                     }
                 )
+        except LoginRequired as exc:
+            raise RuntimeError(f"Source refresh stopped: {exc}") from exc
         except Exception as exc:
             message = str(exc)
             failures.append(f"{sid}: {message}")
@@ -272,6 +305,7 @@ def refresh_source_csv(
             f"Failures: {' | '.join(failures[:5])}"
         )
 
+    min_successes = max(1, min_successes)
     if refreshed_count < min_successes:
         raise RuntimeError(
             f"Dongchedi source refresh aborted: refreshed {refreshed_count}/{target_count} series, "
