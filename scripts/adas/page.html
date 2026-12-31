@@ -1,0 +1,184 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADAS · Automotive Benchmarking</title>
+@STYLE@
+<style>
+#app{font-size:14px;line-height:1.6}
+#app a,dialog a{color:#a9ceff;text-decoration:none}
+#app h1{margin:4px 0 10px;font-size:clamp(24px,4vw,36px)}
+#app h3{margin:0 0 14px}
+#app small,dialog small,.hint{color:var(--muted);font-size:13px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hero{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin:26px 0}
+.metrics{display:flex;gap:22px}
+.metrics b{display:block;font-size:26px;color:#79e3d5}
+#app button,dialog button,#app select,#app input{font:inherit;color:var(--ink);background:#131f36;border:1px solid var(--line);border-radius:10px;padding:9px 13px;max-width:100%;cursor:pointer}
+#app input{cursor:text}
+#app .primary,#app button:hover,dialog button:hover{background:#704feb;color:white}
+#app .selected{background:#173c42;color:#8cf1dc}
+#app .tabs{border-bottom:1px solid var(--line);gap:24px;margin-bottom:15px}
+#app .tabs a{padding:10px 0;color:var(--muted);font-weight:600}
+#app .tabs .active{border-bottom:3px solid #a283ff;color:white}
+.push{margin-left:auto}
+.box,dialog{background:#0d182c;border:1px solid var(--line);color:var(--ink);border-radius:16px;padding:18px}
+.scroll{overflow:auto;max-height:64vh;border:1px solid var(--line);border-radius:12px;margin-top:14px}
+#app table,dialog table{border-spacing:0;border-collapse:separate;width:100%;min-width:0;text-align:left;font-size:13px}
+#app td,#app th,dialog td,dialog th{padding:13px 11px;border-bottom:1px solid #21324a;min-width:92px;max-width:270px;white-space:normal}
+#app th,dialog th{background:#1c2c49;position:sticky;top:0;z-index:2}
+#app tr>:first-child,dialog tr>:first-child{position:sticky;left:0;min-width:225px;background:#13223b;z-index:1}
+#app tr>th:first-child,dialog tr>th:first-child{z-index:3}
+#app #matrix tr>:first-child,dialog tr>:first-child{min-width:125px}
+#app #matrix td,dialog td{min-width:150px}
+#app tr:hover td{background:#192949}
+#app button.link{border:0;padding:0;background:none;text-align:left;color:#c6dfff}
+#app button.pick{padding:3px 9px;margin-right:8px}
+#app strong{color:#75e3d4}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:15px}
+.tile{background:#122039;border-radius:12px;padding:18px;overflow:auto}
+.bar{display:grid;grid-template-columns: minmax(80px,40%) 1fr 40px;align-items:center;margin:8px 0;gap:9px;font-size:12px}
+.bar i{background:linear-gradient(90deg,#795bff,#6edfd8);height:9px;border-radius:8px}
+svg{width:100%;display:block}circle:hover{fill:white;stroke:white}
+dialog{width:min(800px,96vw)}dialog::backdrop{background:#03091dcc}
+@media(max-width:760px){body{padding:9px}.box{padding:10px}.tiles{grid-template-columns:100%}#app tr>:first-child{min-width:160px;max-width:160px}#app .tabs{gap:12px}#app input{width:100%}.metrics{gap:16px}#app #matrix tr>:first-child{min-width:95px}}
+</style></head>
+<body><div class="shell">@NAV@
+<main id="app">
+<div class="hero"><div><small>AUTOMOTIVE BENCHMARKING　 /　 ADAS</small><h1 id="title"></h1><div class="hint" id="dates"></div></div><div id="metrics" class="metrics"></div></div>
+<div class="row tabs" id="tabs"></div>
+<section class="box">
+<div class="row"><input id="query" type="search"><select id="make"></select><select id="budget"></select><select id="lidar"></select><select id="joined"></select><select id="order"></select><button id="reset"></button><button id="csv" class="push"></button></div>
+<div id="status" class="row" style="margin-top:14px"></div>
+<div id="output"></div></section><p id="note" class="hint"></p>
+</main></div>
+<dialog id="detail"><div class="row"><b id="caption"></b><button class="push" onclick="this.closest('dialog').close()">×</button></div><div id="sheet"></div></dialog>
+@LANG@
+<script>
+'use strict';
+const cars=@CARS@;
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const tr=(zh,en)=>document.documentElement.lang.startsWith('en')?en:zh;
+const read=k=>{try{return sessionStorage.getItem(k)||''}catch{return ''}};
+const save=(k,v)=>{try{sessionStorage.setItem(k,v)}catch{}};
+const selected=new Set(read('adasSelection').split(',').map(Number).filter(id=>cars.some(c=>c.id===id)));
+const unique=a=>[...new Set(a)];
+const byId=id=>cars.find(c=>c.id===id);
+const fields={
+ n:['车系','Series'],name:['版本','Trim'],price:['指导价 / 万元','MSRP / ¥10k'],sys:['智驾系统','ADAS'],chip:['智驾芯片','Processor'],tops:['算力','Compute'],lid:['激光雷达','LiDAR'],cam:['摄像头','Cameras'],mm:['毫米波雷达','Radar'],us:['超声波雷达','Ultrasonic'],park:['辅助泊车','Parking'],remote:['遥控泊车','Remote parking'],memory:['记忆泊车','Memory parking'],level:['辅助等级','Level'],brand:['激光雷达品牌','LiDAR supplier'],lines:['线数','LiDAR lines'],energy:['动力','Powertrain'],km:['CLTC / km','CLTC / km'],voltage:['高压平台','Platform'],capacity:['容量 / kWh','Battery / kWh'],fast:['快充 / min','DC / min'],window:['快充区间 %','SOC %'],cell:['电芯','Cells'],source:['懂车帝匹配版本','Matched DCD trim'],date:['智驾采集日','ADAS snapshot'],report:['充电报告日','Charging report'],url:['汽车之家','Autohome'],dcd:['懂车帝','Dongchedi']
+};
+for(const x of cars){
+ x.url='https://car.autohome.com.cn/config/spec/'+x.id+'.html';
+ x.dcd='https://www.dongchedi.com/auto/params-carIds-x-'+x.d;
+ if(x.source)x.report='@DATE@';
+}
+const label=k=>tr(...fields[k]);
+const value=(x,k)=>{
+ const v=x[k];
+ if(!v||v==='未明确显示')return '—';
+ if(k==='url'||k==='dcd')return '<a target="_blank" rel="noopener" href="'+esc(v)+'">'+tr('查看','Open')+' ↗</a>';
+ return tr(esc(v),esc(v).replaceAll('选装','Optional').replaceAll('标配','Standard').replace(/^无$/,'None').replace(/(\d+)个/g,'$1').replace('纯电动','BEV').replace('增程式','EREV').replace('插电式混合动力','PHEV'));
+};
+let filtered=[],mode;
+const controls=['query','make','budget','lidar','joined','order'];
+function setup(){
+ const options=(id,all,pairs)=>{
+  const el=$(id),prior=el.value||read(id==='make'?'benchmarkBrand':'adas-'+id);
+  el.replaceChildren(new Option(all,''),...pairs.map(([k,v])=>new Option(v,k)));
+  el.setAttribute('aria-label',all);
+  if([...el.options].some(o=>o.value===prior))el.value=prior;
+ };
+ options('make',tr('全部品牌','All brands'),unique(cars.map(c=>c.make)).sort().map(x=>[x,x]));
+ options('budget',tr('全部价格','All prices'),[20,25,30,40,50].map(n=>[n,'≤ '+n+tr(' 万元',' × ¥10k')]));
+ options('lidar',tr('激光雷达','LiDAR'),[['std',tr('标配雷达','Standard LiDAR')],['opt',tr('可选装雷达','LiDAR option')]]);
+ options('joined',tr('全部版本','All trims'),[['yes',tr('仅看已匹配充电数据','Charging matches only')]]);
+ options('order',tr('默认排序','Default order'),[['asc',tr('价格升序','Price ↑')],['desc',tr('价格降序','Price ↓')],['tops',tr('标配算力降序','Compute ↓')]]);
+ $('query').placeholder=tr('搜索车型、方案、芯片','Series, system, chip');
+ $('query').value=read('adas-query');
+ $('reset').textContent=tr('重置','Reset');
+ $('csv').textContent=tr('导出 CSV','Export CSV');
+ $('dates').textContent=tr('汽车之家 · 智驾 ','Autohome · ADAS ')+unique(cars.map(x=>x.date)).sort().join(' / ')+tr('　懂车帝 · 充电 @DATE@','　Dongchedi · Charging @DATE@');
+ $('note').textContent=tr('含历史年款。— 表示缺失或无法解析，无表示来源明确标记未配备。选装费用未计入指导价。算力口径因芯片而异。仅在车系、年款、版本、动力和 CLTC 续航唯一匹配时补充充电数据。','Includes historical trims. — means unavailable. Options cost extra. TOPS definitions vary. Charging data requires a unique match on series, year, trim, powertrain and CLTC range.');
+ render();
+}
+const std=x=>parseInt(x.lid)>0;
+const compute=x=>parseFloat(x.tops)||0;
+function matrix(list){
+ return '<div class="scroll"><table id="matrix"><thead><tr><th>'+tr('参数','Metric')+'</th>'+list.map(c=>'<th>'+esc(c.n)+'<br>'+esc(c.name)+'</th>').join('')+'</tr></thead><tbody>'+Object.keys(fields).slice(2).map(k=>'<tr><td>'+label(k)+'</td>'+list.map(c=>'<td>'+value(c,k)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function show(id){
+ const c=byId(id);$('caption').textContent=c.n+' · '+c.name;
+ $('sheet').innerHTML=matrix([c]);$('detail').showModal();
+}
+function toggle(id){
+ if(selected.has(id))selected.delete(id);
+ else if(selected.size<4)selected.add(id);
+ else return alert(tr('最多选择 4 款，请先移除一款。','Remove a trim before adding another.'));
+ save('adasSelection',[...selected].join(','));render();
+}
+function table(rows){
+ const keys=['price','sys','chip','tops','lid','cam','mm','us','park','memory','voltage','fast'];
+ return '<div class="scroll"><table><thead><tr><th>'+tr('车型 / 点击查看详情','Trim / Details')+'</th>'+keys.map(k=>'<th>'+label(k)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(c=>'<tr><td><button class="pick '+(selected.has(c.id)?'selected':'')+'" aria-label="'+tr('对比','Compare')+esc(c.n+c.name)+'" onclick="toggle('+c.id+')">'+(selected.has(c.id)?'✓':'+')+'</button><button class="link" onclick="show('+c.id+')"><b>'+esc(c.n)+'</b></button><br><small>'+esc(c.name)+'</small></td>'+keys.map(k=>'<td>'+(k==='price'?'<strong>'+c.price.toFixed(2)+'</strong>':value(c,k))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function charts(a){
+ const tile=(name,body)=>'<div class="tile"><h3>'+name+'</h3>'+body+'</div>';
+ const scatter=(get,unit)=>{
+  const points=a.filter(x=>get(x)>0),max=Math.max(1,...points.map(get)),price=Math.ceil(Math.max(...a.map(x=>x.price))/10)*10;
+  if(!points.length)return tr('暂无有效数据','No valid data');
+  let svg='<svg viewBox="0 0 490 265" fill="#a5bcdc" font-size="12">';
+  for(let i=0;i<=4;i++){
+   const y=218-47*i;
+   svg+='<path stroke="#304261" d="M48 '+y+'H465"/><text x="42" text-anchor="end" y="'+(y+4)+'">'+Number((max*i/4).toFixed(2))+'</text><text x="'+(48+i*104)+'" y="236" text-anchor="middle">'+price*i/4+'</text>';
+  }
+  return svg+points.map(x=>'<circle style="cursor:pointer" onclick="show('+x.id+')" cx="'+(48+416*x.price/price)+'" cy="'+(218-188*get(x)/max)+'" r="5" fill="#67e3db" fill-opacity=".67"><title>'+esc(x.n+x.name)+' · '+x.price+' / '+get(x)+'</title></circle>').join('')+'<text x="48" y="15">'+unit+' · n='+points.length+'</text><text x="210" y="258">'+label('price')+'</text></svg>';
+ };
+ const bars=get=>{
+  const m=new Map();
+  for(const x of a){const k=get(x)||tr('未披露','Unknown');m.set(k,(m.get(k)||0)+1)}
+  return [...m].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,n])=>'<div class="bar"><span>'+esc(k)+'</span><i style="width:'+100*n/Math.max(...m.values())+'%"></i>'+n+'</div>').join('');
+ };
+ const bands=[0,20,25,30,40];
+ const heat=bands.map((lo,i)=>{
+  const hi=bands[i+1]||Infinity,g=a.filter(x=>x.price>=lo&&x.price<hi);
+  if(!g.length)return '';
+  return '<tr><td>'+lo+(isFinite(hi)?'–'+hi:'+')+'</td>'+['lid','park','remote','memory'].map(k=>{
+   const n=g.filter(x=>k==='lid'?std(x):x[k]==='标配').length;
+   return '<td style="background:rgba(107,92,255,'+(n/g.length*.75)+')">'+n+'/'+g.length+'</td>';
+  }).join('')+'</tr>';
+ }).join('');
+ return '<div class="tiles">'+tile(tr('价格 × 标配算力','Price × standard compute'),scatter(compute,'TOPS'))+tile(tr('价格 × 标配激光雷达数量','Price × standard LiDAR units'),scatter(x=>parseInt(x.lid),'LiDAR'))+tile(tr('芯片配置 · 前八','Chip configurations · Top 8'),bars(x=>x.chip))+tile(tr('智驾系统 · 前八','ADAS systems · Top 8'),bars(x=>x.sys))+tile(tr('标配数 / 价格带内全部版本','Standard / all trims by price'),'<table><tr><th>¥10k</th>'+['lid','park','remote','memory'].map(k=>'<th>'+label(k)+'</th>').join('')+'</tr>'+heat+'</table>')+tile(tr('年款分布','Model year distribution'),bars(x=>x.name.slice(0,4)))+'</div>';
+}
+function insights(a){
+ const ranked=a.filter(std).sort((x,y)=>x.price-y.price);
+ const top=a.filter(compute).sort((x,y)=>compute(y)-compute(x));
+ const rank=(title,arr,k)=>'<div class="tile"><h3>'+title+'</h3>'+ (arr.slice(0,5).map(c=>'<p><button class="link" onclick="show('+c.id+')">'+esc(c.n+' '+c.name)+'</button>　<strong>'+value(c,k)+'</strong></p>').join('')||'—')+'</div>';
+ return '<p>'+tr('当前筛选中，','In this selection, ')+ranked.length+'/'+a.length+tr(' 个版本明确标配激光雷达，',' have standard LiDAR, ')+top.length+'/'+a.length+tr(' 个版本有标配算力数值。统计按车型版本计，不能代表销量份额或实际智驾表现。',' have numeric standard compute. Counts reflect trims, not sales or driving performance.')+'</p><div class="tiles">'+rank(tr('标配激光雷达 · 最低指导价（万元）','Lowest MSRP with LiDAR · ¥10k'),ranked,'price')+rank(tr('标配算力 · 最高五款','Highest stated standard compute'),top,'tops')+'</div>';
+}
+function render(){
+ const pages={data:tr('数据表','Data'),charts:tr('可视化','Charts'),insights:tr('趋势总结','Insights'),compare:tr('综合对比','Compare')};
+ mode=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'data';
+ const cmp=mode==='compare';
+ document.querySelectorAll('.nav a[href^="adas.html"]').forEach(a=>a.classList.toggle('active',Boolean(a.hash)===cmp));
+ $('title').textContent=cmp?tr('综合车型对比','Trim comparison'):tr('智能驾驶','Driver assistance');
+ $('tabs').innerHTML=Object.entries(pages).map(([k,v])=>'<a class="'+(k===mode?'active':'')+'" href="#'+k+'">'+v+(k==='compare'?' · '+selected.size:'')+'</a>').join('');
+ const [q,b,p,l,j,o]=controls.map(id=>$(id).value.trim().toLowerCase());
+ filtered=cars.filter(x=>(!b||x.make.toLowerCase()===b)&&(!p||x.price<=+p)&&(!l||(l==='std'?std(x):x.lid.includes('选装')))&&(!j||x.source)&&[x.make,x.n,x.name,x.chip,x.sys].join(' ').toLowerCase().includes(q));
+ filtered.sort((a,b)=>o==='tops'?compute(b)-compute(a):o==='asc'?a.price-b.price:o==='desc'?b.price-a.price:Number(!!b.source)-Number(!!a.source)||a.n.localeCompare(b.n,'zh'));
+ $('metrics').innerHTML=[[unique(filtered.map(x=>x.d)).length,tr('车系','Series')],[filtered.length,tr('版本','Trims')],[filtered.filter(x=>x.source).length,tr('已匹配充电','Matched')]].map(([n,t])=>'<div><b>'+n+'</b><small>'+t+'</small></div>').join('');
+ const picks=[...selected].map(byId);
+ $('status').innerHTML=picks.map(x=>'<button class="selected" onclick="toggle('+x.id+')">'+esc(x.n+' '+x.name)+' ×</button>').join('')+(cmp?'':'<button class="primary push" onclick="location.hash=\'compare\'">'+tr('综合对比','Compare')+' '+picks.length+'/4</button>');
+ const empty='<p>'+tr('无匹配版本，请调整筛选。','No matching trims. Adjust filters.')+'</p>';
+ $('output').innerHTML=(cmp?(picks.length?matrix(picks):'')+'<h3 style="margin-top:18px">'+tr('点击 + 添加车型，最多 4 个版本','Use + to add up to four trims')+'</h3>':'')+(!filtered.length?empty:mode==='charts'?charts(filtered):mode==='insights'?insights(filtered):table(filtered));
+ $('csv').textContent=cmp&&picks.length?tr('导出对比','Export comparison'):tr('导出 CSV','Export CSV');
+}
+for(const id of controls)$(id).oninput=()=>{save(id==='make'?'benchmarkBrand':'adas-'+id,$(id).value);render()};
+$('reset').onclick=()=>{for(const id of controls){$(id).value='';save(id==='make'?'benchmarkBrand':'adas-'+id,'')}render()};
+$('csv').onclick=()=>{
+ const rows=mode==='compare'&&selected.size?[...selected].map(byId):filtered;
+ const keys=Object.keys(fields);
+ const content=[keys.map(label),...rows.map(x=>keys.map(k=>x[k]))].map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+content],{type:'text/csv'}));a.download='automotive-benchmark.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+window.addEventListener('hashchange',render);
+window.addEventListener('site-lang-changed',setup);
+setup();
+</script></body></html>

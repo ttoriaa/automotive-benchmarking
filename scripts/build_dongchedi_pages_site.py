@@ -337,10 +337,16 @@ def _base_style() -> str:
 def _nav(active: str) -> str:
     tabs = [
         ("index.html", "首页简介", "intro", "nav_intro"),
-        ("data.html", "数据表", "data", "nav_data"),
+        ("data.html", "充电与电池", "data", "nav_data"),
         ("dashboard.html", "可视化", "dash", "nav_dash"),
         ("insights.html", "趋势总结", "insights", "nav_insights"),
     ]
+    if active not in {"data", "dash", "insights"}:
+        tabs = tabs[:2]
+    tabs.extend([
+        ("adas.html", "智能驾驶", "adas", "nav_adas"),
+        ("adas.html#compare", "综合对比", "compare", "nav_compare"),
+    ])
     links: list[str] = []
     for href, label, key, i18n_key in tabs:
         cls = "active" if key == active else ""
@@ -360,22 +366,24 @@ def _nav(active: str) -> str:
 def _language_script(page: str, total_rows: int = 0) -> str:
     i18n = {
         "zh": {
+            "nav_compare": "综合对比",
+            "nav_adas": "智能驾驶",
             "nav_intro": "首页简介",
-            "nav_data": "数据表",
+            "nav_data": "充电与电池",
             "nav_dash": "可视化",
             "nav_insights": "趋势总结",
-            "intro_title": "EV Charging Benchmarking",
-            "intro_sub": "这是一个电动车充电与电池性能 benchmarking 网站，用于持续对比不同车型在快充速度、续航、电池指标上的表现，支持定期更新与趋势追踪。",
-            "intro_meta_latest": "最新数据日期:",
-            "intro_meta_source": "数据源: 懂车帝参数页 + 日报处理结果",
+            "intro_title": "Automotive Benchmarking",
+            "intro_sub": "按车型版本对比价格、续航、快充表现与辅助驾驶配置。",
+            "intro_meta_latest": "充电报告",
+            "intro_meta_source": "懂车帝 · 汽车之家",
             "intro_meta_purpose": "Purpose: 性能对比、选型参考、趋势监控",
             "intro_card_source_title": "数据源",
-            "intro_card_source_sub": "来自懂车帝车型参数页抓取与日报筛选（纯电、价格阈值）。",
+            "intro_card_source_sub": "充电数据来自懂车帝日报，辅助驾驶配置与版本指导价来自汽车之家。",
             "intro_card_bench_title": "Benchmark 维度",
-            "intro_card_bench_sub": "快充时间、充电窗口、高压平台、电池容量、电池能量密度、CLTC续航等。",
+            "intro_card_bench_sub": "售价、续航、快充、芯片、传感器与泊车功能。",
             "intro_card_usage_title": "使用方式",
             "intro_card_usage_sub": "先看数据表，再看可视化，最后在趋势页查看关键 takeaway。",
-            "intro_foot": "注: 本站采用最新一期数据覆盖发布（适合按月更新），页面 2/3/4 均基于同一期数据构建。",
+            "intro_foot": "两类数据独立更新。仅对确认匹配的版本补充跨来源参数。",
             "data_title": "Charging & Battery 参数数据表",
             "data_sub": "此页展示最新抓取与处理后的 benchmarking 表格，供横向对比和二次分析。该页会随日报定期更新。",
             "data_meta_date": "数据日期:",
@@ -427,22 +435,24 @@ def _language_script(page: str, total_rows: int = 0) -> str:
             "ins_t3_sub": "品牌在电池容量和快充时间上的取舍不同，可用于产品定位和竞品研究。",
         },
         "en": {
+            "nav_compare": "Compare",
+            "nav_adas": "ADAS",
             "nav_intro": "Overview",
-            "nav_data": "Data Table",
+            "nav_data": "Charging & Battery",
             "nav_dash": "Visualization",
             "nav_insights": "Insights",
-            "intro_title": "EV Charging Benchmarking",
-            "intro_sub": "This site benchmarks EV charging and battery performance, with continuous comparison across models on fast-charging speed, range, and battery metrics.",
-            "intro_meta_latest": "Latest data date:",
-            "intro_meta_source": "Source: Dongchedi spec pages + daily pipeline outputs",
+            "intro_title": "Automotive Benchmarking",
+            "intro_sub": "Compare battery, fast charging and driver assistance by vehicle trim.",
+            "intro_meta_latest": "Charging report",
+            "intro_meta_source": "Dongchedi · Autohome",
             "intro_meta_purpose": "Purpose: performance comparison, model selection, trend tracking",
             "intro_card_source_title": "Data Source",
-            "intro_card_source_sub": "Built from Dongchedi model spec scraping and daily report filtering (BEV + price thresholds).",
+            "intro_card_source_sub": "Dongchedi charging reports and Autohome driver assistance specifications.",
             "intro_card_bench_title": "Benchmark Dimensions",
-            "intro_card_bench_sub": "Fast-charging time, charging window, high-voltage platform, battery capacity, energy density, CLTC range, and more.",
+            "intro_card_bench_sub": "Price, range, fast charging, processors, sensors and parking features.",
             "intro_card_usage_title": "How To Use",
             "intro_card_usage_sub": "Start from the data table, explore charts, then review key takeaways in the insights page.",
-            "intro_foot": "Note: The site publishes the latest snapshot only; pages 2/3/4 are generated from the same report batch.",
+            "intro_foot": "Datasets update independently. Cross-source comparisons require a verified trim match.",
             "data_title": "Charging & Battery Data Table",
             "data_sub": "This page shows the latest processed benchmarking table for side-by-side comparison and downstream analysis.",
             "data_meta_date": "Data date:",
@@ -635,26 +645,34 @@ def _build_intro_html(latest_date: str) -> str:
 <head>
   <meta charset=\"utf-8\" />
   <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
-  <title>EV Charging Benchmarking</title>
+  <title>Automotive Benchmarking</title>
 {_base_style()}
 </head>
 <body>
   <div class=\"shell\">
     {_nav('intro')}
+    <div class="nav">
+      <a class="active" href="data.html" data-i18n="nav_data">充电与电池</a>
+      <a href="dashboard.html" data-i18n="nav_dash">可视化</a>
+      <a href="insights.html" data-i18n="nav_insights">趋势总结</a>
+      <a class="active" href="adas.html" data-i18n="nav_adas">智能驾驶</a>
+      <a href="adas.html#charts" data-i18n="nav_dash">可视化</a>
+      <a href="adas.html#insights" data-i18n="nav_insights">趋势总结</a>
+    </div>
     <section class=\"panel\">
-      <h1 data-i18n=\"intro_title\">EV Charging Benchmarking</h1>
-      <p class=\"sub\" data-i18n=\"intro_sub\">这是一个电动车充电与电池性能 benchmarking 网站，用于持续对比不同车型在快充速度、续航、电池指标上的表现，支持定期更新与趋势追踪。</p>
+      <h1 data-i18n=\"intro_title\">Automotive Benchmarking</h1>
+      <p class=\"sub\" data-i18n=\"intro_sub\">按车型版本对比价格、续航、快充表现与辅助驾驶配置。</p>
       <div class=\"meta\">
-        <span class=\"pill\"><span data-i18n=\"intro_meta_latest\">最新数据日期:</span> {latest_date}</span>
-        <span class=\"pill\" data-i18n=\"intro_meta_source\">数据源: 懂车帝参数页 + 日报处理结果</span>
+        <span class=\"pill\"><span data-i18n=\"intro_meta_latest\">充电报告</span> {latest_date}</span>
+        <span class=\"pill\" data-i18n=\"intro_meta_source\">懂车帝 · 汽车之家</span>
         <span class=\"pill\" data-i18n=\"intro_meta_purpose\">Purpose: 性能对比、选型参考、趋势监控</span>
       </div>
       <div class=\"grid\">
-        <article class=\"card\"><h3 data-i18n=\"intro_card_source_title\">数据源</h3><p class=\"sub\" data-i18n=\"intro_card_source_sub\">来自懂车帝车型参数页抓取与日报筛选（纯电、价格阈值）。</p></article>
-        <article class=\"card\"><h3 data-i18n=\"intro_card_bench_title\">Benchmark 维度</h3><p class=\"sub\" data-i18n=\"intro_card_bench_sub\">快充时间、充电窗口、高压平台、电池容量、电池能量密度、CLTC续航等。</p></article>
+        <article class=\"card\"><h3 data-i18n=\"intro_card_source_title\">数据源</h3><p class=\"sub\" data-i18n=\"intro_card_source_sub\">充电数据来自懂车帝日报，辅助驾驶配置与版本指导价来自汽车之家。</p></article>
+        <article class=\"card\"><h3 data-i18n=\"intro_card_bench_title\">Benchmark 维度</h3><p class=\"sub\" data-i18n=\"intro_card_bench_sub\">售价、续航、快充、芯片、传感器与泊车功能。</p></article>
         <article class=\"card\"><h3 data-i18n=\"intro_card_usage_title\">使用方式</h3><p class=\"sub\" data-i18n=\"intro_card_usage_sub\">先看数据表，再看可视化，最后在趋势页查看关键 takeaway。</p></article>
       </div>
-      <p class=\"foot\" data-i18n=\"intro_foot\">注: 本站采用最新一期数据覆盖发布（适合按月更新），页面 2/3/4 均基于同一期数据构建。</p>
+      <p class=\"foot\" data-i18n=\"intro_foot\">两类数据独立更新。仅对确认匹配的版本补充跨来源参数。</p>
     </section>
   </div>
 {_language_script('intro')}
@@ -778,7 +796,12 @@ def _build_data_html(latest_date: str, rows: list[dict[str, str]]) -> str:
       const stat = document.getElementById('filterStat');
       const rows = Array.from(document.querySelectorAll('tbody tr'));
 
+      try {
+        const saved = sessionStorage.getItem('benchmarkBrand');
+        if ([...brand.options].some(o=>o.value===saved)) brand.value=saved;
+      } catch {}
       function applyFilters() {
+        try { sessionStorage.setItem('benchmarkBrand',brand.value); } catch {}
         const b = brand.value;
         const p = power.value;
         const h = hv.value;
@@ -815,6 +838,7 @@ def _build_data_html(latest_date: str, rows: list[dict[str, str]]) -> str:
       battery.addEventListener('change', applyFilters);
       cellBrand.addEventListener('change', applyFilters);
       keyword.addEventListener('input', applyFilters);
+      applyFilters();
       clearBtn.addEventListener('click', () => {
         brand.value = '';
         power.value = '';
@@ -1134,6 +1158,9 @@ def main() -> None:
     _copy_report_dir(latest_report)
     _write_latest_alias(latest_report)
     _copy_assistant_widget()
+    from adas import render
+    output = render(latest_rows, latest_date, _base_style(), _nav("adas"), _language_script("adas"))
+    (SITE_ROOT / "adas.html").write_text(output, encoding="utf-8")
     (SITE_ROOT / "index.html").write_text(_build_intro_html(latest_date), encoding="utf-8")
     (SITE_ROOT / "data.html").write_text(_build_data_html(latest_date, latest_rows), encoding="utf-8")
     (SITE_ROOT / "dashboard.html").write_text(_build_dashboard_html(latest_date), encoding="utf-8")
@@ -1146,7 +1173,7 @@ def main() -> None:
                 "latest_report": latest_report.name,
                 "reports": 1,
                 "publish_mode": "latest-only-overwrite",
-                "pages": ["index.html", "data.html", "dashboard.html", "insights.html"],
+                "pages": ["index.html", "data.html", "dashboard.html", "insights.html", "adas.html"],
             },
             ensure_ascii=False,
             indent=2,
